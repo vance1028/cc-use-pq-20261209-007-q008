@@ -1,0 +1,17 @@
+{
+  "name": "context-relay-inspector",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.22.2"
+  },
+  "bin": {
+    "relay-inspect": "cli/relay.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "build": "node scripts/check.mjs",
+    "acceptance": "node examples/walkthrough.mjs"
+  }
+}
