@@ -4,7 +4,7 @@ import { link, lstat, mkdir, open, readdir, stat, unlink } from 'node:fs/promise
 import { join } from 'node:path';
 import { DIGEST_PATTERN, reject, sha256 } from '../capture/layout.mjs';
 
-const NAMESPACES = new Set(['captures', 'capsules', 'pins']);
+const NAMESPACES = new Set(['captures', 'capsules', 'pins', 'retention', 'archives', 'retained', 'supplements']);
 
 function folderPath(casePath, namespace) {
   if (!NAMESPACES.has(namespace)) {
@@ -46,8 +46,15 @@ export async function readBounded(path, maxBytes, options = {}) {
       length += result.bytesRead;
     }
     const after = await file.stat();
-    if (length !== before.size || after.size !== before.size
-        || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) {
+    if (length !== before.size || after.size !== before.size) {
+      reject('INPUT_CHANGED', 'Input changed while being read');
+    }
+    // The mtime/ctime stability check guards caller-supplied input files.
+    // Internal content-addressed objects are verified by their SHA-256 after
+    // reading; during concurrent first publication a racing hard-link stage
+    // cleanup legitimately bumps the shared inode ctime without changing bytes.
+    if (!options.internal
+        && (after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs)) {
       reject('INPUT_CHANGED', 'Input changed while being read');
     }
     return buffer.subarray(0, length);
@@ -138,4 +145,22 @@ export async function putObject(casePath, namespace, data) {
   const digest = sha256(data);
   const status = await installObject(casePath, namespace, data, digest);
   return { digest, status };
+}
+
+// Removes one content-addressed object and durably syncs the directory change.
+// Missing objects are reported as 'absent' so purge phases stay idempotent:
+// a retry after an interruption must converge instead of failing on ENOENT.
+export async function removeObject(casePath, namespace, digest) {
+  const path = objectPath(casePath, namespace, digest);
+  try {
+    await unlink(path);
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      throw error;
+    }
+    return { digest, status: 'absent' };
+  }
+  await syncDirectory(folderPath(casePath, namespace));
+  await syncDirectory(casePath);
+  return { digest, status: 'removed' };
 }

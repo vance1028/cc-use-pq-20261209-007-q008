@@ -1,6 +1,7 @@
 import { MAX_CAPTURE_BYTES, reject } from '../capture/layout.mjs';
 import { readCapture } from '../capture/read.mjs';
 import { readObject } from './objects.mjs';
+import { getArchiveCoverage } from './archive-registry.mjs';
 
 const MAX_WINDOW = 64;
 const POSITIVE_DECIMAL = /^[1-9][0-9]{0,9}$/u;
@@ -25,7 +26,22 @@ function selectRange(count, start, end) {
 }
 
 export async function inspectRecords(casePath, digest, start, end) {
-  const bytes = await readObject(casePath, 'captures', digest, MAX_CAPTURE_BYTES);
+  let bytes;
+  try {
+    bytes = await readObject(casePath, 'captures', digest, MAX_CAPTURE_BYTES);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      const coverage = await getArchiveCoverage(casePath, digest);
+      if (coverage) {
+        reject('RAW_ARCHIVED', 'Raw frames and local labels were purged under an approved expiry archive; only label-free retained adjudication facts remain', {
+          digest,
+          archive: coverage.archiveDigest,
+          retained: coverage.manifest.retained,
+        });
+      }
+    }
+    throw error;
+  }
   const capture = readCapture(bytes);
   const { first, last } = selectRange(capture.count, start, end);
   const records = [];

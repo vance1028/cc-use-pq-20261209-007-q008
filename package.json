@@ -12,6 +12,7 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "build": "node scripts/check.mjs",
-    "acceptance": "node examples/walkthrough.mjs"
+    "acceptance": "node examples/walkthrough.mjs",
+    "acceptance:retention": "node examples/retention-walkthrough.mjs"
   }
 }
